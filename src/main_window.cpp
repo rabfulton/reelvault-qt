@@ -30,6 +30,77 @@
 
 namespace reelvault {
 
+class PosterGridView : public QListView {
+public:
+  explicit PosterGridView(QWidget *parent = nullptr) : QListView(parent) {
+    setObjectName(QStringLiteral("PosterGrid"));
+    setViewMode(QListView::IconMode);
+    setFlow(QListView::LeftToRight);
+    setWrapping(true);
+    setResizeMode(QListView::Adjust);
+    setMovement(QListView::Static);
+    setUniformItemSizes(true);
+    setSelectionMode(QAbstractItemView::SingleSelection);
+    setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    verticalScrollBar()->setSingleStep(36);
+    setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    setMouseTracking(true);
+    viewport()->setAttribute(Qt::WA_Hover, true);
+    setSpacing(0);
+
+    const QSize card = PosterDelegate::cardSize();
+    m_cellSize = QSize(card.width(), card.height() + 6);
+    setGridSize(m_cellSize);
+
+    /* Re-center if the vertical scrollbar appears or disappears */
+    connect(verticalScrollBar(), &QScrollBar::rangeChanged, this,
+            [this]() { updateCenteredMargins(); });
+  }
+
+protected:
+  void resizeEvent(QResizeEvent *event) override {
+    QListView::resizeEvent(event);
+    updateCenteredMargins();
+  }
+
+  void showEvent(QShowEvent *event) override {
+    QListView::showEvent(event);
+    updateCenteredMargins();
+  }
+
+private:
+  void updateCenteredMargins() {
+    if (m_updatingMargins) {
+      return;
+    }
+    m_updatingMargins = true;
+
+    const int sbExtent =
+        qMax(12, style() ? style()->pixelMetric(QStyle::PM_ScrollBarExtent,
+                                                nullptr, this)
+                         : 12);
+    const int availW = contentsRect().width() - sbExtent;
+    const int cellW = m_cellSize.width();
+    if (availW > 0 && cellW > 0) {
+      const int cols = qMax(1, availW / cellW);
+      const int usedW = cols * cellW;
+      const int leftPad = qMax(0, (availW - usedW) / 2);
+      if (leftPad != m_lastLeft) {
+        m_lastLeft = leftPad;
+        /* Keep right viewport margin at 0 so the vertical scrollbar stays flush
+         * against the window edge and never squeezes out the last column. */
+        setViewportMargins(leftPad, 8, 0, 8);
+      }
+    }
+
+    m_updatingMargins = false;
+  }
+
+  QSize m_cellSize;
+  int m_lastLeft = -1;
+  bool m_updatingMargins = false;
+};
+
 MainWindow::MainWindow(Config &config, Database &db, const AppPaths &paths,
                        QWidget *parent)
     : QMainWindow(parent), m_config(config), m_db(db), m_paths(paths) {
@@ -53,23 +124,9 @@ MainWindow::MainWindow(Config &config, Database &db, const AppPaths &paths,
   m_model = new FilmModel(this);
   m_delegate = new PosterDelegate(m_posterLoader, this);
 
-  m_gridView = new QListView(m_stack);
-  m_gridView->setObjectName(QStringLiteral("PosterGrid"));
+  m_gridView = new PosterGridView(m_stack);
   m_gridView->setModel(m_model);
   m_gridView->setItemDelegate(m_delegate);
-  m_gridView->setViewMode(QListView::IconMode);
-  m_gridView->setFlow(QListView::LeftToRight);
-  m_gridView->setWrapping(true);
-  m_gridView->setResizeMode(QListView::Adjust);
-  m_gridView->setMovement(QListView::Static);
-  m_gridView->setUniformItemSizes(true);
-  m_gridView->setSelectionMode(QAbstractItemView::SingleSelection);
-  m_gridView->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-  m_gridView->verticalScrollBar()->setSingleStep(36);
-  m_gridView->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-  m_gridView->setMouseTracking(true);
-  m_gridView->viewport()->setAttribute(Qt::WA_Hover, true);
-  m_gridView->setSpacing(6);
   m_gridView->setContextMenuPolicy(Qt::CustomContextMenu);
   m_gridView->installEventFilter(this);
 

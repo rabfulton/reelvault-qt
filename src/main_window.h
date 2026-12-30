@@ -16,6 +16,7 @@ namespace reelvault {
 class FilmModel;
 class FilterBar;
 class PosterDelegate;
+class PosterGridView;
 class PosterLoader;
 
 class MainWindow : public QMainWindow {
@@ -57,7 +58,7 @@ private:
 
   FilterBar *m_filterBar = nullptr;
   QStackedWidget *m_stack = nullptr;
-  QListView *m_gridView = nullptr;
+  PosterGridView *m_gridView = nullptr;
   QLabel *m_emptyLabel = nullptr;
 
   FilmModel *m_model = nullptr;

@@ -782,6 +782,12 @@ private slots:
       QDir().mkpath(dumpDir);
       win.grab().save(dumpDir + QStringLiteral("/main_tokyo_night.png"));
 
+      /* Also test an awkward width (1050px) that leaves ~130px leftover to verify row centering */
+      win.resize(1050, 720);
+      QTest::qWait(100);
+      win.grab().save(dumpDir + QStringLiteral("/main_tokyo_night_1050.png"));
+      win.resize(1120, 720);
+
       DetailDialog detail(db, cfg, firstId, &win);
       detail.show();
       QTest::qWait(100);
