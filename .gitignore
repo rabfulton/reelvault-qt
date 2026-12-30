@@ -1,8 +1,8 @@
 # Build & packaging outputs
 /build/
 /dist/
-/reelvault
-/reelvault.tmp
+/reelvault-qt
+/reelvault-qt.tmp
 *.o
 *.d
 *.a
@@ -15,7 +15,7 @@
 # AUR makepkg artifacts
 packaging/aur/pkg/
 packaging/aur/src/
-packaging/aur/reelvault/
+packaging/aur/reelvault-qt/
 
 # CMake / IDE / tooling
 CMakeUserPresets.json

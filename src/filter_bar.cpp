@@ -62,10 +62,12 @@ FilterBar::FilterBar(QWidget *parent) : QWidget(parent) {
   m_searchEdit->setFixedHeight(kControlHeight);
   m_searchEdit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
   m_searchEdit->setToolTip(QStringLiteral(
-      "<p>Search by title, or use tokens:<br>"
-      "<b>actor:\"Name\"</b> or <b>cast:Name</b><br>"
-      "<b>plot:\"keyword\"</b><br>"
-      "<b>title:Name</b></p>"));
+      "<p>Search by title, or combine <b>key:value</b> tokens (prefix with <b>-</b> to exclude):<br>"
+      "<b>year:</b>1999, 1990-1999, &gt;=2015, 90s &nbsp;|&nbsp; <b>decade:</b>80s<br>"
+      "<b>actor:</b>/<b>cast:</b>Name &nbsp;|&nbsp; <b>director:</b>Name &nbsp;|&nbsp; <b>genre:</b>sci-fi<br>"
+      "<b>rating:</b>&gt;=8, 7-8.5 &nbsp;|&nbsp; <b>runtime:</b>&lt;2h, 90-120<br>"
+      "<b>type:</b>movie|tv &nbsp;|&nbsp; <b>status:</b>unmatched|matched|manual &nbsp;|&nbsp; <b>is:</b>tv<br>"
+      "<b>plot:</b>keyword &nbsp;|&nbsp; <b>path:</b>4k &nbsp;|&nbsp; <b>imdb:</b>tt... &nbsp;|&nbsp; <b>tmdb:</b>603</p>"));
   m_searchIconAction = m_searchEdit->addAction(
       theme::icon(QStringLiteral("edit-find-symbolic"),
                   QStringLiteral("search")),

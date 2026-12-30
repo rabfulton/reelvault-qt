@@ -167,7 +167,7 @@ private slots:
   void testSearchQueryParser() {
     FilterState f;
     utils::parseSearchQuery(QStringLiteral("actor:\"Jason Momoa\" dune"), f);
-    QCOMPARE(f.actor, QStringLiteral("Jason Momoa"));
+    QCOMPARE(f.actors, (QStringList{QStringLiteral("Jason Momoa")}));
     QCOMPARE(f.searchText, QStringLiteral("dune"));
     QVERIFY(f.plotText.isEmpty());
 
@@ -175,11 +175,38 @@ private slots:
                             f);
     QCOMPARE(f.plotText, QStringLiteral("time travel"));
     QCOMPARE(f.searchText, QStringLiteral("alien"));
-    QVERIFY(f.actor.isEmpty());
+    QVERIFY(f.actors.isEmpty());
 
     utils::parseSearchQuery(QStringLiteral("cast: Nick"), f);
-    QCOMPARE(f.actor, QStringLiteral("Nick"));
+    QCOMPARE(f.actors, (QStringList{QStringLiteral("Nick")}));
     QVERIFY(f.searchText.isEmpty());
+
+    /* Decades & year ranges/comparisons */
+    FilterState yf;
+    utils::parseSearchQuery(QStringLiteral("decade:90s director:\"Christopher Nolan\""), yf);
+    QCOMPARE(yf.yearFrom, 1990);
+    QCOMPARE(yf.yearTo, 1999);
+    QCOMPARE(yf.directors, (QStringList{QStringLiteral("Christopher Nolan")}));
+
+    FilterState yf2;
+    utils::parseSearchQuery(QStringLiteral("year:>=2015 rating:8+ runtime:<1h45m"), yf2);
+    QCOMPARE(yf2.yearFrom, 2015);
+    QCOMPARE(yf2.yearTo, 0);
+    QCOMPARE(yf2.ratingMin, 8.0);
+    QCOMPARE(yf2.runtimeMax, 105);
+    QVERIFY(yf2.runtimeMaxExclusive);
+
+    FilterState yf3;
+    utils::parseSearchQuery(
+        QStringLiteral("genre:sci-fi -genre:horror -type:tv status:unmatched path:4k imdb:tt0133093 tmdb:603"),
+        yf3);
+    QCOMPARE(yf3.includeGenres, (QStringList{QStringLiteral("Science Fiction")}));
+    QCOMPARE(yf3.excludeGenres, (QStringList{QStringLiteral("horror")}));
+    QCOMPARE(yf3.mediaTypeFilter, static_cast<int>(MediaType::Film));
+    QCOMPARE(yf3.statusFilter, QStringLiteral("unmatched"));
+    QCOMPARE(yf3.includePaths, (QStringList{QStringLiteral("4k")}));
+    QCOMPARE(yf3.imdbIdFilter, QStringLiteral("tt0133093"));
+    QCOMPARE(yf3.tmdbIdFilter, 603);
   }
 
   void testMatchSearchInputParsingAndTooltip() {
@@ -292,7 +319,7 @@ private slots:
     /* Filter by actor + genre + decade */
     FilterState actorFilter;
     actorFilter.genre = QStringLiteral("Drama");
-    actorFilter.actor = QStringLiteral("Neeson");
+    actorFilter.actors = {QStringLiteral("Neeson")};
     actorFilter.yearFrom = 1990;
     actorFilter.yearTo = 1999;
     QCOMPARE(db.getFilms(actorFilter).size(), 1);
@@ -351,6 +378,33 @@ private slots:
       QCOMPARE(matched.size(), 1);
       QCOMPARE(matched.first().id, scifiTv.id);
     }
+
+    /* End-to-end advanced search queries against SQLite */
+    scifiMovie.runtimeMinutes = 155;
+    scifiMovie.rating = 8.0;
+    scifiMovie.imdbId = QStringLiteral("tt1160419");
+    scifiMovie.tmdbId = 438631;
+    scifiMovie.matchStatus = MatchStatus::Auto;
+    QVERIFY(db.updateFilm(scifiMovie));
+    QVERIFY(db.addDirectorToFilm(scifiMovie.id, QStringLiteral("Denis Villeneuve"), 137427));
+
+    auto runSearch = [&](const QString &q) {
+      FilterState fs;
+      utils::parseSearchQuery(q, fs);
+      return db.getFilms(fs);
+    };
+
+    QCOMPARE(runSearch(QStringLiteral("decade:2020s director:villeneuve")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("decade:80s type:tv")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("genre:sci-fi -type:tv")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("genre:sci-fi -genre:war")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("rating:>=8 runtime:>2h")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("runtime:<2h")).size(), 0); /* unrated/0-runtime entries excluded */
+    QCOMPARE(runSearch(QStringLiteral("status:unmatched")).size(), 1); /* scifiTv has matchStatus=Unmatched */
+    QCOMPARE(runSearch(QStringLiteral("imdb:tt1160419")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("tmdb:438631")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("path:/tv/")).size(), 1);
+    QCOMPARE(runSearch(QStringLiteral("-decade:2020s -type:tv")).size(), 1); /* Schindler's List (1993) */
   }
 
   void testScannerMoviesAndTvSeasons() {
@@ -386,6 +440,60 @@ private slots:
     QCOMPARE(season->mediaType, MediaType::TvSeason);
     QCOMPARE(season->seasonNumber, 1);
     QCOMPARE(db.countEpisodesForSeason(season->id), 2);
+
+    /* Add a second movie and an attached extra file, plus a movie on another root */
+    const QString keepMoviePath =
+        libDir + QStringLiteral("/Movies/Arrival.2016.mkv");
+    const QString extraPartPath =
+        libDir + QStringLiteral("/Movies/Arrival.2016.cd2.mkv");
+    QVERIFY(touch(keepMoviePath));
+    QVERIFY(touch(extraPartPath));
+    QCOMPARE(scanner::scanDirectory(db, libDir), 2);
+    auto arrival = db.getFilmByPath(keepMoviePath);
+    QVERIFY(arrival.has_value());
+    QVERIFY(db.deleteFilm(db.getFilmByPath(extraPartPath)->id));
+    QVERIFY(db.attachFilmFile(arrival->id, extraPartPath, QStringLiteral("CD2")));
+
+    Film otherDriveFilm;
+    otherDriveFilm.filePath = QStringLiteral("/unmounted-drive/Movies/Alien.1979.mkv");
+    otherDriveFilm.title = QStringLiteral("Alien");
+    otherDriveFilm.year = 1979;
+    QVERIFY(db.insertFilm(otherDriveFilm));
+
+    /* Delete Blade Runner, Arrival CD2, and Andor E01 from disk */
+    QVERIFY(QFile::remove(
+        libDir + QStringLiteral("/Movies/Blade.Runner.1982.1080p.BluRay.mkv")));
+    QVERIFY(QFile::remove(extraPartPath));
+    QVERIFY(QFile::remove(libDir + QStringLiteral("/Andor/Season 1/Andor.S01E01.mkv")));
+
+    /* Prune against libDir + an unmounted drive path */
+    const int pruned = scanner::pruneMissing(
+        db, {libDir, QStringLiteral("/unmounted-drive/Movies")});
+    QCOMPARE(pruned, 3); /* Blade Runner + Arrival CD2 + Andor E01 */
+
+    QVERIFY(!db.getFilmByPath(
+        libDir + QStringLiteral("/Movies/Blade.Runner.1982.1080p.BluRay.mkv")).has_value());
+    QVERIFY(db.getFilmByPath(keepMoviePath).has_value());
+    QVERIFY(db.getFilmFiles(arrival->id).isEmpty());
+    QCOMPARE(db.countEpisodesForSeason(season->id), 1);
+    /* Entry on unmounted drive MUST NOT be pruned */
+    QVERIFY(db.getFilmByPath(otherDriveFilm.filePath).has_value());
+
+    /* Deleting the last remaining episode also prunes the empty TV season */
+    QVERIFY(QFile::remove(libDir + QStringLiteral("/Andor/Season 1/Andor.S01E02.mkv")));
+    QCOMPARE(scanner::pruneMissing(db, {libDir}), 2); /* E02 + empty season */
+    QVERIFY(!db.getFilmByPath(libDir + QStringLiteral("/Andor/Season 1")).has_value());
+
+    /* Safety: an empty mountpoint directory MUST NOT prune entries */
+    const QString emptyMount = tmp.filePath(QStringLiteral("empty_mount"));
+    QVERIFY(QDir().mkpath(emptyMount));
+    Film mountedFilm;
+    mountedFilm.filePath = emptyMount + QStringLiteral("/Heat.1995.mkv");
+    mountedFilm.title = QStringLiteral("Heat");
+    mountedFilm.year = 1995;
+    QVERIFY(db.insertFilm(mountedFilm));
+    QCOMPARE(scanner::pruneMissing(db, {emptyMount}), 0);
+    QVERIFY(db.getFilmByPath(mountedFilm.filePath).has_value());
   }
 
   void testImprovedFilenameAndIdParsing() {

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.16)
-project(reelvault VERSION 1.0.0 LANGUAGES CXX)
+project(reelvault-qt VERSION 1.0.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -40,7 +40,7 @@ target_link_libraries(reelvault_core
         PkgConfig::SQLITE3
 )
 
-add_executable(reelvault
+add_executable(reelvault-qt
     src/main.cpp
     src/theme.h
     src/theme.cpp
@@ -65,19 +65,19 @@ add_executable(reelvault
     resources/resources.qrc
 )
 
-target_link_libraries(reelvault
+target_link_libraries(reelvault-qt
     PRIVATE
         reelvault_core
 )
 
 target_compile_options(reelvault_core PRIVATE -Wall -Wextra)
-target_compile_options(reelvault PRIVATE -Wall -Wextra)
+target_compile_options(reelvault-qt PRIVATE -Wall -Wextra)
 
 include(GNUInstallDirs)
-install(TARGETS reelvault RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-install(FILES data/reelvault.desktop
+install(TARGETS reelvault-qt RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/reelvault-qt.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-install(FILES data/icons/reelvault.svg
+install(FILES data/icons/reelvault-qt.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
 
 if(BUILD_TESTING)

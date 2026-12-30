@@ -609,4 +609,98 @@ int scanDirectory(Database &db, const QString &path,
   return scanDirectoryRecursive(db, path, 0, cancelFlag);
 }
 
+int pruneMissing(Database &db, const QStringList &scanPaths,
+                 const std::atomic<bool> *cancelFlag) {
+  if (cancelFlag && cancelFlag->load()) {
+    return 0;
+  }
+
+  /* Collect only mounted, readable, non-empty roots so an unmounted external
+   * drive or empty mountpoint never wipes the library database. */
+  QStringList activeRoots;
+  for (const QString &rawRoot : scanPaths) {
+    if (rawRoot.isEmpty()) {
+      continue;
+    }
+    const QFileInfo rootInfo(rawRoot);
+    if (!rootInfo.exists() || !rootInfo.isDir() || !rootInfo.isReadable()) {
+      continue;
+    }
+    QDir rootDir(rawRoot);
+    if (rootDir.entryList(QDir::AllEntries | QDir::NoDotAndDotDot).isEmpty()) {
+      continue;
+    }
+    activeRoots.append(QDir::cleanPath(rootInfo.absoluteFilePath()));
+  }
+
+  if (activeRoots.isEmpty()) {
+    return 0;
+  }
+
+  auto isUnderActiveRoot = [&](const QString &entryPath) -> bool {
+    if (entryPath.isEmpty()) {
+      return false;
+    }
+    const QString clean = QDir::cleanPath(entryPath);
+    for (const QString &root : activeRoots) {
+      if (clean == root || clean.startsWith(root + QLatin1Char('/'))) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  int removed = 0;
+  FilterState allFilter;
+  const QVector<Film> films = db.getFilms(allFilter);
+
+  for (const Film &film : films) {
+    if (cancelFlag && cancelFlag->load()) {
+      break;
+    }
+
+    /* Prune missing attached files first */
+    const QVector<FilmFile> attached = db.getFilmFiles(film.id);
+    for (const FilmFile &ff : attached) {
+      if (isUnderActiveRoot(ff.filePath) && !QFileInfo::exists(ff.filePath)) {
+        if (db.deleteFilmFile(ff.id)) {
+          ++removed;
+        }
+      }
+    }
+
+    if (film.mediaType == MediaType::TvSeason) {
+      /* Prune missing episode files */
+      const QVector<Episode> episodes = db.getEpisodesForSeason(film.id);
+      for (const Episode &ep : episodes) {
+        if (isUnderActiveRoot(ep.filePath) && !QFileInfo::exists(ep.filePath)) {
+          if (db.deleteEpisode(ep.id)) {
+            ++removed;
+          }
+        }
+      }
+
+      /* Remove season if its folder is gone or it has no remaining episodes */
+      if (isUnderActiveRoot(film.filePath)) {
+        const bool folderMissing = !QFileInfo::exists(film.filePath);
+        const bool noEpisodes = (db.countEpisodesForSeason(film.id) == 0);
+        if (folderMissing || noEpisodes) {
+          if (db.deleteFilm(film.id)) {
+            ++removed;
+          }
+        }
+      }
+    } else {
+      /* Regular film: remove if primary file no longer exists on disk */
+      if (isUnderActiveRoot(film.filePath) && !QFileInfo::exists(film.filePath)) {
+        if (db.deleteFilm(film.id)) {
+          ++removed;
+        }
+      }
+    }
+  }
+
+  return removed;
+}
+
 } // namespace reelvault::scanner

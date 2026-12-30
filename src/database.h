@@ -50,6 +50,7 @@ public:
   /* Episodes (for TV seasons) */
   bool insertEpisode(Episode &episode);
   bool updateEpisode(const Episode &episode);
+  bool deleteEpisode(int64_t episodeId);
   QVector<Episode> getEpisodesForSeason(int64_t seasonId) const;
   std::optional<Episode> getEpisodeByPath(const QString &filePath) const;
   int countEpisodesForSeason(int64_t seasonId) const;

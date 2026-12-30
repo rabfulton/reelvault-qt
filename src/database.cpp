@@ -421,72 +421,227 @@ QVector<Film> Database::getFilms(const FilterState &filter, int limit,
   if (!m_db)
     return films;
 
+  struct SqlBind {
+    enum class Kind { Text, Int, Double };
+    Kind kind = Kind::Text;
+    QString textVal;
+    int intVal = 0;
+    double doubleVal = 0.0;
+  };
+
   QString sql = QStringLiteral("SELECT f.* FROM films f");
   QStringList conditions;
-  QVector<QString> textBindings;
-  QVector<int> intBindings;
-  QVector<bool> isIntBinding;
+  QVector<SqlBind> bindings;
 
-  if (!filter.genre.isEmpty()) {
-    const QStringList matchGenres = expandedMatchGenres(filter.genre);
+  auto bindT = [&](const QString &v) {
+    SqlBind b;
+    b.kind = SqlBind::Kind::Text;
+    b.textVal = v;
+    bindings.append(b);
+  };
+  auto bindI = [&](int v) {
+    SqlBind b;
+    b.kind = SqlBind::Kind::Int;
+    b.intVal = v;
+    bindings.append(b);
+  };
+  auto bindD = [&](double v) {
+    SqlBind b;
+    b.kind = SqlBind::Kind::Double;
+    b.doubleVal = v;
+    bindings.append(b);
+  };
+
+  auto addGenreCondition = [&](const QString &genreName, bool negate) {
+    const QStringList matchGenres = expandedMatchGenres(genreName);
     QStringList placeholders;
     placeholders.reserve(matchGenres.size());
     for (const QString &gname : matchGenres) {
       placeholders.append(QStringLiteral("?"));
-      textBindings.append(gname);
-      isIntBinding.append(false);
+      bindT(gname);
     }
     conditions.append(
-        QStringLiteral("EXISTS (SELECT 1 FROM film_genres fg"
+        QStringLiteral("%1 (SELECT 1 FROM film_genres fg"
                        " JOIN genres g ON fg.genre_id = g.id"
-                       " WHERE fg.film_id = f.id AND g.name IN (%1))")
-            .arg(placeholders.join(QStringLiteral(", "))));
+                       " WHERE fg.film_id = f.id AND g.name COLLATE NOCASE IN (%2))")
+            .arg(negate ? QStringLiteral("NOT EXISTS") : QStringLiteral("EXISTS"),
+                 placeholders.join(QStringLiteral(", "))));
+  };
+
+  if (!filter.genre.isEmpty()) {
+    addGenreCondition(filter.genre, false);
+  }
+  for (const QString &g : filter.includeGenres) {
+    if (!g.isEmpty()) {
+      addGenreCondition(g, false);
+    }
+  }
+  for (const QString &g : filter.excludeGenres) {
+    if (!g.isEmpty()) {
+      addGenreCondition(g, true);
+    }
   }
 
   if (filter.yearFrom > 0) {
     conditions.append(QStringLiteral("f.year >= ?"));
-    intBindings.append(filter.yearFrom);
-    isIntBinding.append(true);
+    bindI(filter.yearFrom);
   }
 
   if (filter.yearTo > 0) {
-    conditions.append(QStringLiteral("f.year <= ?"));
-    intBindings.append(filter.yearTo);
-    isIntBinding.append(true);
+    conditions.append(QStringLiteral("f.year > 0 AND f.year <= ?"));
+    bindI(filter.yearTo);
+  }
+
+  if (filter.excludeYearFrom > 0 && filter.excludeYearTo > 0) {
+    conditions.append(QStringLiteral("NOT (f.year >= ? AND f.year <= ?)"));
+    bindI(filter.excludeYearFrom);
+    bindI(filter.excludeYearTo);
+  } else if (filter.excludeYearFrom > 0) {
+    conditions.append(QStringLiteral("NOT (f.year >= ?)"));
+    bindI(filter.excludeYearFrom);
+  } else if (filter.excludeYearTo > 0) {
+    conditions.append(QStringLiteral("NOT (f.year > 0 AND f.year <= ?)"));
+    bindI(filter.excludeYearTo);
   }
 
   if (!filter.searchText.isEmpty()) {
     conditions.append(QStringLiteral("f.title LIKE ?"));
-    textBindings.append(QStringLiteral("%") + filter.searchText +
-                        QStringLiteral("%"));
-    isIntBinding.append(false);
+    bindT(QStringLiteral("%") + filter.searchText + QStringLiteral("%"));
+  }
+  for (const QString &t : filter.excludeTitles) {
+    if (!t.isEmpty()) {
+      conditions.append(QStringLiteral("COALESCE(f.title, '') NOT LIKE ?"));
+      bindT(QStringLiteral("%") + t + QStringLiteral("%"));
+    }
   }
 
   if (!filter.plotText.isEmpty()) {
     conditions.append(QStringLiteral("f.plot LIKE ?"));
-    textBindings.append(QStringLiteral("%") + filter.plotText +
-                        QStringLiteral("%"));
-    isIntBinding.append(false);
+    bindT(QStringLiteral("%") + filter.plotText + QStringLiteral("%"));
+  }
+  for (const QString &p : filter.excludePlots) {
+    if (!p.isEmpty()) {
+      conditions.append(QStringLiteral("COALESCE(f.plot, '') NOT LIKE ?"));
+      bindT(QStringLiteral("%") + p + QStringLiteral("%"));
+    }
   }
 
-  if (!filter.actor.isEmpty()) {
-    conditions.append(
-        QStringLiteral("f.id IN (SELECT fa.film_id FROM film_actors fa"
-                       " JOIN actors a ON fa.actor_id = a.id"
-                       " WHERE a.name LIKE ?)"));
-    textBindings.append(QStringLiteral("%") + filter.actor +
-                        QStringLiteral("%"));
-    isIntBinding.append(false);
+  for (const QString &actor : filter.actors) {
+    if (!actor.isEmpty()) {
+      conditions.append(
+          QStringLiteral("EXISTS (SELECT 1 FROM film_actors fa"
+                         " JOIN actors a ON fa.actor_id = a.id"
+                         " WHERE fa.film_id = f.id AND a.name LIKE ?)"));
+      bindT(QStringLiteral("%") + actor + QStringLiteral("%"));
+    }
+  }
+  for (const QString &actor : filter.excludeActors) {
+    if (!actor.isEmpty()) {
+      conditions.append(
+          QStringLiteral("NOT EXISTS (SELECT 1 FROM film_actors fa"
+                         " JOIN actors a ON fa.actor_id = a.id"
+                         " WHERE fa.film_id = f.id AND a.name LIKE ?)"));
+      bindT(QStringLiteral("%") + actor + QStringLiteral("%"));
+    }
   }
 
-  if (!filter.director.isEmpty()) {
-    conditions.append(
-        QStringLiteral("f.id IN (SELECT fd.film_id FROM film_directors fd"
-                       " JOIN directors d ON fd.director_id = d.id"
-                       " WHERE d.name LIKE ?)"));
-    textBindings.append(QStringLiteral("%") + filter.director +
-                        QStringLiteral("%"));
-    isIntBinding.append(false);
+  for (const QString &director : filter.directors) {
+    if (!director.isEmpty()) {
+      conditions.append(
+          QStringLiteral("EXISTS (SELECT 1 FROM film_directors fd"
+                         " JOIN directors d ON fd.director_id = d.id"
+                         " WHERE fd.film_id = f.id AND d.name LIKE ?)"));
+      bindT(QStringLiteral("%") + director + QStringLiteral("%"));
+    }
+  }
+  for (const QString &director : filter.excludeDirectors) {
+    if (!director.isEmpty()) {
+      conditions.append(
+          QStringLiteral("NOT EXISTS (SELECT 1 FROM film_directors fd"
+                         " JOIN directors d ON fd.director_id = d.id"
+                         " WHERE fd.film_id = f.id AND d.name LIKE ?)"));
+      bindT(QStringLiteral("%") + director + QStringLiteral("%"));
+    }
+  }
+
+  if (filter.ratingMin >= 0.0 || filter.ratingMax >= 0.0) {
+    conditions.append(QStringLiteral("f.rating > 0"));
+    if (filter.ratingMin >= 0.0) {
+      conditions.append(filter.ratingMinExclusive
+                            ? QStringLiteral("f.rating > ?")
+                            : QStringLiteral("f.rating >= ?"));
+      bindD(filter.ratingMin);
+    }
+    if (filter.ratingMax >= 0.0) {
+      conditions.append(filter.ratingMaxExclusive
+                            ? QStringLiteral("f.rating < ?")
+                            : QStringLiteral("f.rating <= ?"));
+      bindD(filter.ratingMax);
+    }
+  }
+
+  if (filter.runtimeMin >= 0 || filter.runtimeMax >= 0) {
+    conditions.append(QStringLiteral("f.runtime_minutes > 0"));
+    if (filter.runtimeMin >= 0) {
+      conditions.append(filter.runtimeMinExclusive
+                            ? QStringLiteral("f.runtime_minutes > ?")
+                            : QStringLiteral("f.runtime_minutes >= ?"));
+      bindI(filter.runtimeMin);
+    }
+    if (filter.runtimeMax >= 0) {
+      conditions.append(filter.runtimeMaxExclusive
+                            ? QStringLiteral("f.runtime_minutes < ?")
+                            : QStringLiteral("f.runtime_minutes <= ?"));
+      bindI(filter.runtimeMax);
+    }
+  }
+
+  if (filter.mediaTypeFilter >= 0) {
+    conditions.append(QStringLiteral("f.media_type = ?"));
+    bindI(filter.mediaTypeFilter);
+  }
+
+  if (!filter.statusFilter.isEmpty()) {
+    QString expr;
+    if (filter.statusFilter == QLatin1String("unmatched")) {
+      expr = QStringLiteral("f.match_status = 0");
+    } else if (filter.statusFilter == QLatin1String("matched")) {
+      expr = QStringLiteral("f.match_status IN (1, 2)");
+    } else if (filter.statusFilter == QLatin1String("auto")) {
+      expr = QStringLiteral("f.match_status = 1");
+    } else if (filter.statusFilter == QLatin1String("manual")) {
+      expr = QStringLiteral("f.match_status = 2");
+    } else if (filter.statusFilter == QLatin1String("ignored")) {
+      expr = QStringLiteral("f.match_status = 3");
+    }
+    if (!expr.isEmpty()) {
+      conditions.append(filter.negateStatusFilter
+                            ? QStringLiteral("NOT (%1)").arg(expr)
+                            : expr);
+    }
+  }
+
+  for (const QString &p : filter.includePaths) {
+    if (!p.isEmpty()) {
+      conditions.append(QStringLiteral("f.file_path LIKE ?"));
+      bindT(QStringLiteral("%") + p + QStringLiteral("%"));
+    }
+  }
+  for (const QString &p : filter.excludePaths) {
+    if (!p.isEmpty()) {
+      conditions.append(QStringLiteral("COALESCE(f.file_path, '') NOT LIKE ?"));
+      bindT(QStringLiteral("%") + p + QStringLiteral("%"));
+    }
+  }
+
+  if (!filter.imdbIdFilter.isEmpty()) {
+    conditions.append(QStringLiteral("LOWER(COALESCE(f.imdb_id, '')) = ?"));
+    bindT(filter.imdbIdFilter.toLower());
+  }
+
+  if (filter.tmdbIdFilter > 0) {
+    conditions.append(QStringLiteral("f.tmdb_id = ?"));
+    bindI(filter.tmdbIdFilter);
   }
 
   if (!conditions.isEmpty()) {
@@ -518,13 +673,17 @@ QVector<Film> Database::getFilms(const FilterState &filter, int limit,
   }
 
   int bindIdx = 1;
-  int textIdx = 0;
-  int intIdx = 0;
-  for (bool isInt : isIntBinding) {
-    if (isInt) {
-      sqlite3_bind_int(g.stmt, bindIdx++, intBindings.at(intIdx++));
-    } else {
-      bindText(g.stmt, bindIdx++, textBindings.at(textIdx++));
+  for (const SqlBind &b : bindings) {
+    switch (b.kind) {
+    case SqlBind::Kind::Text:
+      bindText(g.stmt, bindIdx++, b.textVal);
+      break;
+    case SqlBind::Kind::Int:
+      sqlite3_bind_int(g.stmt, bindIdx++, b.intVal);
+      break;
+    case SqlBind::Kind::Double:
+      sqlite3_bind_double(g.stmt, bindIdx++, b.doubleVal);
+      break;
     }
   }
 
@@ -710,6 +869,19 @@ bool Database::updateEpisode(const Episode &episode) {
   sqlite3_bind_int(g.stmt, 6, episode.tmdbId);
   bindNullableText(g.stmt, 7, episode.airDate);
   sqlite3_bind_int64(g.stmt, 8, episode.id);
+  return sqlite3_step(g.stmt) == SQLITE_DONE;
+}
+
+bool Database::deleteEpisode(int64_t episodeId) {
+  if (!m_db)
+    return false;
+
+  StmtGuard g;
+  if (sqlite3_prepare_v2(m_db, "DELETE FROM episodes WHERE id=?", -1, &g.stmt,
+                         nullptr) != SQLITE_OK) {
+    return false;
+  }
+  sqlite3_bind_int64(g.stmt, 1, episodeId);
   return sqlite3_step(g.stmt) == SQLITE_DONE;
 }
 

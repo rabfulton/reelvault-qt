@@ -440,10 +440,390 @@ QString formatRuntime(int minutes) {
   return QStringLiteral("%1m").arg(mins);
 }
 
+namespace {
+
+bool parseDecadeValue(const QString &raw, int &outFrom, int &outTo) {
+  QString s = raw.trimmed().toLower();
+  if (s.endsWith(QLatin1Char('s'))) {
+    s.chop(1);
+  }
+  bool ok = false;
+  int val = s.toInt(&ok);
+  if (!ok) {
+    return false;
+  }
+  if (s.size() == 2 && val >= 0 && val <= 99) {
+    const int base = (val <= 29) ? (2000 + (val / 10) * 10) : (1900 + (val / 10) * 10);
+    outFrom = base;
+    outTo = base + 9;
+    return true;
+  }
+  if (s.size() == 4 && val >= 1880 && val <= 2099) {
+    const int base = (val / 10) * 10;
+    outFrom = base;
+    outTo = base + 9;
+    return true;
+  }
+  return false;
+}
+
+bool parseYearSpec(const QString &raw, int &outFrom, int &outTo) {
+  outFrom = 0;
+  outTo = 0;
+  const QString s = raw.trimmed().toLower();
+  if (s.isEmpty()) {
+    return false;
+  }
+
+  /* Decade shorthand inside year:, e.g. year:90s or year:1990s */
+  if (s.endsWith(QLatin1Char('s'))) {
+    return parseDecadeValue(s, outFrom, outTo);
+  }
+
+  /* Comparisons: >=2010, >2010, <=1989, <1980 */
+  static const QRegularExpression reCmp(QStringLiteral("^(>=|<=|>|<)(\\d{4})$"));
+  const auto cmpMatch = reCmp.match(s);
+  if (cmpMatch.hasMatch()) {
+    const QString op = cmpMatch.captured(1);
+    const int y = cmpMatch.captured(2).toInt();
+    if (op == QLatin1String(">=")) {
+      outFrom = y;
+    } else if (op == QLatin1String(">")) {
+      outFrom = y + 1;
+    } else if (op == QLatin1String("<=")) {
+      outTo = y;
+    } else if (op == QLatin1String("<")) {
+      outTo = y - 1;
+    }
+    return true;
+  }
+
+  /* Ranges: 1990-1999, 1990..1999, 1990-, -1999, ..1999 */
+  static const QRegularExpression reRange(
+      QStringLiteral("^(\\d{4})?(?:-|\\.\\.)(\\d{4})?$"));
+  const auto rangeMatch = reRange.match(s);
+  if (rangeMatch.hasMatch() &&
+      (!rangeMatch.captured(1).isEmpty() || !rangeMatch.captured(2).isEmpty())) {
+    if (!rangeMatch.captured(1).isEmpty()) {
+      outFrom = rangeMatch.captured(1).toInt();
+    }
+    if (!rangeMatch.captured(2).isEmpty()) {
+      outTo = rangeMatch.captured(2).toInt();
+    }
+    if (outFrom > 0 && outTo > 0 && outFrom > outTo) {
+      std::swap(outFrom, outTo);
+    }
+    return true;
+  }
+
+  /* Exact year: 1999 */
+  static const QRegularExpression reExact(QStringLiteral("^(\\d{4})$"));
+  const auto exactMatch = reExact.match(s);
+  if (exactMatch.hasMatch()) {
+    const int y = exactMatch.captured(1).toInt();
+    outFrom = y;
+    outTo = y;
+    return true;
+  }
+
+  return false;
+}
+
+bool parseRatingSpec(const QString &raw, bool negated, FilterState &filter) {
+  const QString s = raw.trimmed();
+  if (s.isEmpty()) {
+    return false;
+  }
+
+  /* Range: 7-8.5 or 7..8.5 */
+  static const QRegularExpression reRange(
+      QStringLiteral("^(\\d+(?:\\.\\d+)?)(?:-|\\.\\.)(\\d+(?:\\.\\d+)?)$"));
+  const auto rm = reRange.match(s);
+  if (rm.hasMatch()) {
+    double lo = rm.captured(1).toDouble();
+    double hi = rm.captured(2).toDouble();
+    if (lo > hi) {
+      std::swap(lo, hi);
+    }
+    if (!negated) {
+      filter.ratingMin = lo;
+      filter.ratingMinExclusive = false;
+      filter.ratingMax = hi;
+      filter.ratingMaxExclusive = false;
+    }
+    return true;
+  }
+
+  /* Comparison: >=8, >7.5, <=5, <6 */
+  static const QRegularExpression reCmp(
+      QStringLiteral("^(>=|<=|>|<)(\\d+(?:\\.\\d+)?)$"));
+  const auto cm = reCmp.match(s);
+  if (cm.hasMatch()) {
+    const QString op = cm.captured(1);
+    const double v = cm.captured(2).toDouble();
+    if (!negated) {
+      if (op == QLatin1String(">=")) {
+        filter.ratingMin = v;
+        filter.ratingMinExclusive = false;
+      } else if (op == QLatin1String(">")) {
+        filter.ratingMin = v;
+        filter.ratingMinExclusive = true;
+      } else if (op == QLatin1String("<=")) {
+        filter.ratingMax = v;
+        filter.ratingMaxExclusive = false;
+      } else if (op == QLatin1String("<")) {
+        filter.ratingMax = v;
+        filter.ratingMaxExclusive = true;
+      }
+    } else {
+      if (op == QLatin1String(">=")) {
+        filter.ratingMax = v;
+        filter.ratingMaxExclusive = true;
+      } else if (op == QLatin1String(">")) {
+        filter.ratingMax = v;
+        filter.ratingMaxExclusive = false;
+      } else if (op == QLatin1String("<=")) {
+        filter.ratingMin = v;
+        filter.ratingMinExclusive = true;
+      } else if (op == QLatin1String("<")) {
+        filter.ratingMin = v;
+        filter.ratingMinExclusive = false;
+      }
+    }
+    return true;
+  }
+
+  /* Bare value or trailing '+': rating:8 or rating:7.5+ -> >= val */
+  static const QRegularExpression reBare(QStringLiteral("^(\\d+(?:\\.\\d+)?)\\+?$"));
+  const auto bm = reBare.match(s);
+  if (bm.hasMatch()) {
+    const double v = bm.captured(1).toDouble();
+    if (!negated) {
+      filter.ratingMin = v;
+      filter.ratingMinExclusive = false;
+    } else {
+      filter.ratingMax = v;
+      filter.ratingMaxExclusive = true;
+    }
+    return true;
+  }
+  return false;
+}
+
+int parseDurationMinutes(const QString &raw) {
+  const QString s = raw.trimmed().toLower();
+  if (s.isEmpty()) {
+    return -1;
+  }
+
+  /* e.g. 1h30m, 1h30, 2h, 1.5h */
+  static const QRegularExpression reHm(
+      QStringLiteral("^(\\d+(?:\\.\\d+)?)h(?:(\\d+)m?)?$"));
+  const auto hm = reHm.match(s);
+  if (hm.hasMatch()) {
+    const double hours = hm.captured(1).toDouble();
+    const int extraMins =
+        hm.captured(2).isEmpty() ? 0 : hm.captured(2).toInt();
+    return static_cast<int>(hours * 60.0 + 0.5) + extraMins;
+  }
+
+  /* e.g. 90, 90m, 90min */
+  static const QRegularExpression reMin(QStringLiteral("^(\\d+)(?:m|min)?$"));
+  const auto mm = reMin.match(s);
+  if (mm.hasMatch()) {
+    return mm.captured(1).toInt();
+  }
+  return -1;
+}
+
+bool parseRuntimeSpec(const QString &raw, bool negated, FilterState &filter) {
+  const QString s = raw.trimmed().toLower();
+  if (s.isEmpty()) {
+    return false;
+  }
+
+  /* Range: 90-120, 1h-2h, 90..120 */
+  static const QRegularExpression reRange(
+      QStringLiteral("^([^-\\.]+)(?:-|\\.\\.)([^-\\.]+)$"));
+  const auto rm = reRange.match(s);
+  if (rm.hasMatch()) {
+    int lo = parseDurationMinutes(rm.captured(1));
+    int hi = parseDurationMinutes(rm.captured(2));
+    if (lo >= 0 && hi >= 0) {
+      if (lo > hi) {
+        std::swap(lo, hi);
+      }
+      if (!negated) {
+        filter.runtimeMin = lo;
+        filter.runtimeMinExclusive = false;
+        filter.runtimeMax = hi;
+        filter.runtimeMaxExclusive = false;
+      }
+      return true;
+    }
+  }
+
+  /* Comparison: <90, <=1h45m, >=2h, >150 */
+  static const QRegularExpression reCmp(QStringLiteral("^(>=|<=|>|<)(.+)$"));
+  const auto cm = reCmp.match(s);
+  if (cm.hasMatch()) {
+    const int mins = parseDurationMinutes(cm.captured(2));
+    if (mins < 0) {
+      return false;
+    }
+    const QString op = cm.captured(1);
+    if (!negated) {
+      if (op == QLatin1String(">=")) {
+        filter.runtimeMin = mins;
+        filter.runtimeMinExclusive = false;
+      } else if (op == QLatin1String(">")) {
+        filter.runtimeMin = mins;
+        filter.runtimeMinExclusive = true;
+      } else if (op == QLatin1String("<=")) {
+        filter.runtimeMax = mins;
+        filter.runtimeMaxExclusive = false;
+      } else if (op == QLatin1String("<")) {
+        filter.runtimeMax = mins;
+        filter.runtimeMaxExclusive = true;
+      }
+    } else {
+      if (op == QLatin1String(">=")) {
+        filter.runtimeMax = mins;
+        filter.runtimeMaxExclusive = true;
+      } else if (op == QLatin1String(">")) {
+        filter.runtimeMax = mins;
+        filter.runtimeMaxExclusive = false;
+      } else if (op == QLatin1String("<=")) {
+        filter.runtimeMin = mins;
+        filter.runtimeMinExclusive = true;
+      } else if (op == QLatin1String("<")) {
+        filter.runtimeMin = mins;
+        filter.runtimeMinExclusive = false;
+      }
+    }
+    return true;
+  }
+
+  /* Trailing '+' means >= duration (e.g. runtime:2h+) */
+  if (s.endsWith(QLatin1Char('+'))) {
+    const int mins = parseDurationMinutes(s.left(s.size() - 1));
+    if (mins >= 0) {
+      if (!negated) {
+        filter.runtimeMin = mins;
+        filter.runtimeMinExclusive = false;
+      } else {
+        filter.runtimeMax = mins;
+        filter.runtimeMaxExclusive = true;
+      }
+      return true;
+    }
+  }
+
+  /* Bare value: exact duration (e.g. runtime:90) */
+  const int mins = parseDurationMinutes(s);
+  if (mins >= 0 && !negated) {
+    filter.runtimeMin = mins;
+    filter.runtimeMinExclusive = false;
+    filter.runtimeMax = mins;
+    filter.runtimeMaxExclusive = false;
+    return true;
+  }
+  return false;
+}
+
+QString normalizeGenreSearchAlias(const QString &raw) {
+  const QString lower = raw.trimmed().toLower();
+  if (lower == QLatin1String("sci-fi") || lower == QLatin1String("scifi") ||
+      lower == QLatin1String("sf")) {
+    return QStringLiteral("Science Fiction");
+  }
+  if (lower == QLatin1String("doc") || lower == QLatin1String("docs")) {
+    return QStringLiteral("Documentary");
+  }
+  return raw.trimmed();
+}
+
+bool applyMediaTypeValue(const QString &raw, bool negated,
+                         FilterState &filter) {
+  const QString v = raw.trimmed().toLower();
+  if (v == QLatin1String("movie") || v == QLatin1String("movies") ||
+      v == QLatin1String("film") || v == QLatin1String("films")) {
+    filter.mediaTypeFilter =
+        negated ? static_cast<int>(MediaType::TvSeason)
+                : static_cast<int>(MediaType::Film);
+    return true;
+  }
+  if (v == QLatin1String("tv") || v == QLatin1String("series") ||
+      v == QLatin1String("show") || v == QLatin1String("shows") ||
+      v == QLatin1String("season") || v == QLatin1String("seasons")) {
+    filter.mediaTypeFilter =
+        negated ? static_cast<int>(MediaType::Film)
+                : static_cast<int>(MediaType::TvSeason);
+    return true;
+  }
+  return false;
+}
+
+bool applyStatusValue(const QString &raw, bool negated, FilterState &filter) {
+  const QString v = raw.trimmed().toLower();
+  if (v == QLatin1String("unmatched") || v == QLatin1String("matched") ||
+      v == QLatin1String("auto") || v == QLatin1String("manual") ||
+      v == QLatin1String("ignored")) {
+    filter.statusFilter = v;
+    filter.negateStatusFilter = negated;
+    return true;
+  }
+  return false;
+}
+
+bool isKnownSearchKey(const QString &key) {
+  static const QSet<QString> kKeys = {
+      QStringLiteral("actor"),    QStringLiteral("cast"),
+      QStringLiteral("director"), QStringLiteral("dir"),
+      QStringLiteral("plot"),     QStringLiteral("overview"),
+      QStringLiteral("title"),    QStringLiteral("genre"),
+      QStringLiteral("year"),     QStringLiteral("y"),
+      QStringLiteral("decade"),   QStringLiteral("rating"),
+      QStringLiteral("rate"),     QStringLiteral("runtime"),
+      QStringLiteral("length"),   QStringLiteral("type"),
+      QStringLiteral("media"),    QStringLiteral("status"),
+      QStringLiteral("is"),       QStringLiteral("path"),
+      QStringLiteral("file"),     QStringLiteral("imdb"),
+      QStringLiteral("tmdb"),
+  };
+  return kKeys.contains(key);
+}
+
+} // namespace
+
 void parseSearchQuery(const QString &text, FilterState &filter) {
   filter.searchText.clear();
-  filter.actor.clear();
+  filter.excludeTitles.clear();
+  filter.actors.clear();
+  filter.excludeActors.clear();
+  filter.directors.clear();
+  filter.excludeDirectors.clear();
   filter.plotText.clear();
+  filter.excludePlots.clear();
+  filter.includeGenres.clear();
+  filter.excludeGenres.clear();
+  filter.excludeYearFrom = 0;
+  filter.excludeYearTo = 0;
+  filter.ratingMin = -1.0;
+  filter.ratingMinExclusive = false;
+  filter.ratingMax = -1.0;
+  filter.ratingMaxExclusive = false;
+  filter.runtimeMin = -1;
+  filter.runtimeMinExclusive = false;
+  filter.runtimeMax = -1;
+  filter.runtimeMaxExclusive = false;
+  filter.mediaTypeFilter = -1;
+  filter.statusFilter.clear();
+  filter.negateStatusFilter = false;
+  filter.includePaths.clear();
+  filter.excludePaths.clear();
+  filter.imdbIdFilter.clear();
+  filter.tmdbIdFilter = 0;
 
   if (text.isEmpty()) {
     return;
@@ -457,48 +837,147 @@ void parseSearchQuery(const QString &text, FilterState &filter) {
   }
 
   QStringList titleParts;
+  QStringList plotParts;
 
   for (int i = 0; i < argv.size(); ++i) {
-    const QString &tok = argv.at(i);
-    if (tok.isEmpty()) {
+    const QString &rawTok = argv.at(i);
+    if (rawTok.isEmpty()) {
       continue;
     }
 
+    bool negated = false;
+    QString tok = rawTok;
+    if (tok.startsWith(QLatin1Char('-')) && tok.size() > 1) {
+      negated = true;
+      tok = tok.mid(1);
+    }
+
+    const qsizetype colon = tok.indexOf(QLatin1Char(':'));
     QString key;
     QString value;
-    const QString lowerTok = tok.toLower();
-    if (lowerTok.startsWith(QStringLiteral("actor:")) ||
-        lowerTok.startsWith(QStringLiteral("cast:")) ||
-        lowerTok.startsWith(QStringLiteral("plot:")) ||
-        lowerTok.startsWith(QStringLiteral("title:"))) {
-      const qsizetype colon = tok.indexOf(QLatin1Char(':'));
-      key = lowerTok.left(colon + 1);
-      value = tok.mid(colon + 1);
-      if (value.isEmpty() && (i + 1) < argv.size()) {
-        value = argv.at(++i);
+    if (colon > 0) {
+      const QString candidateKey = tok.left(colon).toLower();
+      if (isKnownSearchKey(candidateKey)) {
+        key = candidateKey;
+        value = tok.mid(colon + 1);
+        if (value.isEmpty() && (i + 1) < argv.size()) {
+          value = argv.at(++i);
+        }
       }
     }
 
     if (!key.isEmpty() && !value.isEmpty()) {
-      if (key == QStringLiteral("actor:") || key == QStringLiteral("cast:")) {
-        filter.actor = value;
+      if (key == QLatin1String("actor") || key == QLatin1String("cast")) {
+        (negated ? filter.excludeActors : filter.actors).append(value);
         continue;
       }
-      if (key == QStringLiteral("plot:")) {
-        filter.plotText = value;
+      if (key == QLatin1String("director") || key == QLatin1String("dir")) {
+        (negated ? filter.excludeDirectors : filter.directors).append(value);
         continue;
       }
-      if (key == QStringLiteral("title:")) {
-        titleParts.append(value);
+      if (key == QLatin1String("plot") || key == QLatin1String("overview")) {
+        if (negated) {
+          filter.excludePlots.append(value);
+        } else {
+          plotParts.append(value);
+        }
         continue;
+      }
+      if (key == QLatin1String("title")) {
+        if (negated) {
+          filter.excludeTitles.append(value);
+        } else {
+          titleParts.append(value);
+        }
+        continue;
+      }
+      if (key == QLatin1String("genre")) {
+        const QString g = normalizeGenreSearchAlias(value);
+        (negated ? filter.excludeGenres : filter.includeGenres).append(g);
+        continue;
+      }
+      if (key == QLatin1String("year") || key == QLatin1String("y") ||
+          key == QLatin1String("decade")) {
+        int yFrom = 0;
+        int yTo = 0;
+        const bool parsed = (key == QLatin1String("decade"))
+                                ? parseDecadeValue(value, yFrom, yTo)
+                                : parseYearSpec(value, yFrom, yTo);
+        if (parsed) {
+          if (negated) {
+            filter.excludeYearFrom = yFrom;
+            filter.excludeYearTo = yTo;
+          } else {
+            if (yFrom > 0) {
+              filter.yearFrom =
+                  (filter.yearFrom > 0) ? std::max(filter.yearFrom, yFrom) : yFrom;
+            }
+            if (yTo > 0) {
+              filter.yearTo =
+                  (filter.yearTo > 0) ? std::min(filter.yearTo, yTo) : yTo;
+            }
+          }
+          continue;
+        }
+      }
+      if (key == QLatin1String("rating") || key == QLatin1String("rate")) {
+        if (parseRatingSpec(value, negated, filter)) {
+          continue;
+        }
+      }
+      if (key == QLatin1String("runtime") || key == QLatin1String("length")) {
+        if (parseRuntimeSpec(value, negated, filter)) {
+          continue;
+        }
+      }
+      if (key == QLatin1String("type") || key == QLatin1String("media")) {
+        if (applyMediaTypeValue(value, negated, filter)) {
+          continue;
+        }
+      }
+      if (key == QLatin1String("status")) {
+        if (applyStatusValue(value, negated, filter)) {
+          continue;
+        }
+      }
+      if (key == QLatin1String("is")) {
+        if (applyStatusValue(value, negated, filter) ||
+            applyMediaTypeValue(value, negated, filter)) {
+          continue;
+        }
+      }
+      if (key == QLatin1String("path") || key == QLatin1String("file")) {
+        (negated ? filter.excludePaths : filter.includePaths).append(value);
+        continue;
+      }
+      if (key == QLatin1String("imdb")) {
+        static const QRegularExpression reImdb(
+            QStringLiteral("(tt\\d{6,10})"),
+            QRegularExpression::CaseInsensitiveOption);
+        const auto m = reImdb.match(value);
+        if (m.hasMatch()) {
+          filter.imdbIdFilter = m.captured(1).toLower();
+          continue;
+        }
+      }
+      if (key == QLatin1String("tmdb")) {
+        bool numOk = false;
+        const int id = value.toInt(&numOk);
+        if (numOk && id > 0) {
+          filter.tmdbIdFilter = id;
+          continue;
+        }
       }
     }
 
-    titleParts.append(tok);
+    titleParts.append(rawTok);
   }
 
   if (!titleParts.isEmpty()) {
     filter.searchText = titleParts.join(QLatin1Char(' '));
+  }
+  if (!plotParts.isEmpty()) {
+    filter.plotText = plotParts.join(QLatin1Char(' '));
   }
 }
 

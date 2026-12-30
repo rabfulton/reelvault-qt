@@ -113,6 +113,25 @@ void ImportDialog::startWork() {
         newFilms += scanner::scanDirectory(threadDb, dirPath, cancelFlag.get());
       }
 
+      if (!cancelFlag->load()) {
+        if (self) {
+          QMetaObject::invokeMethod(
+              self.data(),
+              [self]() {
+                if (self && !self->m_canceled) {
+                  self->m_statusLabel->setText(
+                      QStringLiteral("Checking for removed files..."));
+                }
+              },
+              Qt::QueuedConnection);
+        }
+        const int pruned =
+            scanner::pruneMissing(threadDb, paths, cancelFlag.get());
+        if (pruned > 0) {
+          genresDirty = true;
+        }
+      }
+
       if (!cancelFlag->load() && !scraperCfg.apiKey.isEmpty() &&
           (newFilms > 0 || threadDb.countUnmatchedFilms() > 0)) {
         if (self) {

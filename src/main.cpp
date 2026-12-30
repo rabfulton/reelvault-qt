@@ -12,7 +12,7 @@
 int main(int argc, char *argv[]) {
   QApplication app(argc, argv);
   QApplication::setApplicationName(QString::fromLatin1(reelvault::kAppName));
-  QApplication::setDesktopFileName(QStringLiteral("reelvault"));
+  QApplication::setDesktopFileName(QStringLiteral("reelvault-qt"));
   QApplication::setWindowIcon(QIcon(QStringLiteral(":/icons/reelvault.svg")));
 
   reelvault::theme::initialize();

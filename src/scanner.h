@@ -37,4 +37,11 @@ std::optional<ExternalIdHint> detectExternalId(const QString &filePath,
 int scanDirectory(Database &db, const QString &path,
                   const std::atomic<bool> *cancelFlag = nullptr);
 
+/* Remove DB entries (films, attached files, TV episodes, empty TV seasons)
+ * whose paths no longer exist on disk. Only prunes under scanPaths that are
+ * currently accessible and non-empty (protecting against unmounted drives).
+ * Returns number of removed entries. */
+int pruneMissing(Database &db, const QStringList &scanPaths,
+                 const std::atomic<bool> *cancelFlag = nullptr);
+
 } // namespace reelvault::scanner

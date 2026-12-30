@@ -2,7 +2,7 @@
 # Makefile wrapper around CMake
 
 BUILD_DIR = build
-TARGET = reelvault
+TARGET = reelvault-qt
 PREFIX ?= /usr
 
 .PHONY: all configure clean install uninstall test
@@ -24,8 +24,8 @@ install: $(TARGET)
 
 uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/$(TARGET)
-	rm -f $(DESTDIR)$(PREFIX)/share/applications/reelvault.desktop
-	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/reelvault.svg
+	rm -f $(DESTDIR)$(PREFIX)/share/applications/$(TARGET).desktop
+	rm -f $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/apps/$(TARGET).svg
 
 test: configure
 	cmake --build $(BUILD_DIR) --target test_reelvault --parallel

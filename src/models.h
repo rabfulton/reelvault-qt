@@ -99,13 +99,46 @@ struct CastMember {
 };
 
 struct FilterState {
-  QString genre;
+  QString genre; /* Dropdown genre */
+  QStringList includeGenres;
+  QStringList excludeGenres;
+
   int yearFrom = 0;
   int yearTo = 0;
-  QString actor;
-  QString director;
+  int excludeYearFrom = 0;
+  int excludeYearTo = 0;
+
+  QStringList actors;
+  QStringList excludeActors;
+  QStringList directors;
+  QStringList excludeDirectors;
+
   QString searchText;
+  QStringList excludeTitles;
   QString plotText;
+  QStringList excludePlots;
+
+  double ratingMin = -1.0;
+  bool ratingMinExclusive = false;
+  double ratingMax = -1.0;
+  bool ratingMaxExclusive = false;
+
+  int runtimeMin = -1;
+  bool runtimeMinExclusive = false;
+  int runtimeMax = -1;
+  bool runtimeMaxExclusive = false;
+
+  int mediaTypeFilter = -1; /* -1 = any, 0 = Film, 1 = TvSeason */
+
+  QString statusFilter; /* matched, unmatched, auto, manual, ignored */
+  bool negateStatusFilter = false;
+
+  QStringList includePaths;
+  QStringList excludePaths;
+
+  QString imdbIdFilter;
+  int tmdbIdFilter = 0;
+
   QString sortBy = QStringLiteral("title");
   bool sortAscending = true;
 };

@@ -17,7 +17,7 @@ A native Qt 6 application for browsing and launching your local film collection.
 ## Running
 
 ```bash
-reelvault
+reelvault-qt
 ```
 
 On first run, open **Settings** to:
@@ -34,19 +34,20 @@ such as `en-US`, `es-ES`, or `fr-FR`. If left blank, ReelVault defaults to
 
 ## Advanced Search
 
-The search bar supports simple `key:value` tokens:
+The search bar supports `key:value` tokens (prefix any token with `-` to exclude it) combined with plain text:
 
-- `actor: Nick` or `cast:nick` (search cast/actors)
-- `plot: kidnapping` (search plot/overview text)
-- `title: dune` (search title explicitly)
-
-You can combine tokens and plain text. Plain text searches the title.
+- **Title & Plot:** `title:dune`, `plot:"time travel"`, plain text searches the title
+- **Year & Decade:** `year:1999`, `year:1990-1999`, `year:>=2015`, `year:<1980`, `year:90s`, `decade:80s`, `decade:1990s`
+- **People & Genres:** `actor:"Jason Momoa"` (or `cast:`), `director:"Denis Villeneuve"`, `genre:sci-fi`, `genre:comedy`
+- **Rating & Runtime:** `rating:>=8`, `rating:8+`, `rating:7-8.5`, `runtime:<90`, `runtime:<=1h45m`, `runtime:90-120`
+- **Library Management:** `type:movie` / `type:tv`, `status:unmatched` / `status:matched` / `status:manual` (or `is:unmatched`, `is:tv`), `path:4k` (or `file:`), `imdb:tt0133093`, `tmdb:326`
 
 Examples:
 ```text
 actor:"Jason Momoa" dune
-plot:"time travel"
-title: alien
+director:villeneuve decade:2010s rating:>=7.5
+genre:sci-fi runtime:<2h -type:tv
+status:unmatched path:Series
 ```
 
 ## Building From Source
@@ -93,7 +94,7 @@ make test
 ### Run
 
 ```bash
-./reelvault
+./reelvault-qt
 ```
 
 ## License
