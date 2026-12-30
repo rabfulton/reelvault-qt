@@ -1,0 +1,28 @@
+# Build & packaging outputs
+/build/
+/dist/
+/reelvault
+/reelvault.tmp
+*.o
+*.d
+*.a
+*.so
+*.deb
+*.rpm
+*.tar.gz
+*.pkg.tar.*
+
+# AUR makepkg artifacts
+packaging/aur/pkg/
+packaging/aur/src/
+packaging/aur/reelvault/
+
+# CMake / IDE / tooling
+CMakeUserPresets.json
+compile_commands.json
+.cache/
+.vscode/
+.idea/
+*.user
+*.swp
+*~

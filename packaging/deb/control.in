@@ -1,0 +1,11 @@
+Package: reelvault
+Version: @VERSION@
+Section: video
+Priority: optional
+Architecture: @ARCH@
+Maintainer: @MAINTAINER@
+Depends: libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6widgets6t64 | libqt6widgets6, libqt6network6t64 | libqt6network6, libqt6svg6, libsqlite3-0
+Description: ReelVault - native Qt 6 local film collection browser
+ ReelVault is a native Qt 6 application for browsing and launching a local
+ film and TV collection with TMDB metadata scraping, filtering, sorting,
+ manual matching, and external player integration.

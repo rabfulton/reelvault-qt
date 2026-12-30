@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/icons">
+    <file alias="reelvault.svg">../data/icons/reelvault.svg</file>
+  </qresource>
+</RCC>

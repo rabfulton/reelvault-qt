@@ -1,0 +1,46 @@
+Name:           reelvault
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Browse and launch your local film collection
+
+License:        MIT
+URL:            @URL@
+Source0:        reelvault-%{version}.tar.gz
+
+BuildRequires:  cmake
+BuildRequires:  gcc-c++
+BuildRequires:  pkgconfig
+BuildRequires:  qt6-qtbase-devel
+BuildRequires:  sqlite-devel
+
+Requires:       qt6-qtbase
+Requires:       qt6-qtbase-gui
+Requires:       qt6-qtsvg
+Requires:       sqlite-libs
+
+%global debug_package %{nil}
+
+%description
+ReelVault is a native Qt 6 application for browsing and launching a local
+film and TV collection with TMDB metadata scraping, filtering, sorting,
+manual matching, and external player integration.
+
+%prep
+%autosetup -n reelvault-%{version}
+
+%build
+%cmake -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+%cmake_build
+
+%install
+%cmake_install
+
+%files
+%doc README.md
+%{_bindir}/reelvault
+%{_datadir}/applications/reelvault.desktop
+%{_datadir}/icons/hicolor/scalable/apps/reelvault.svg
+
+%changelog
+* Tue Dec 30 2026 ReelVault Packager <noreply@github.com> - @VERSION@-1
+- Port ReelVault to Qt 6
