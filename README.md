@@ -11,8 +11,34 @@ A native Qt 6 application for browsing and launching your local film collection.
 - **Filtering:** Filter by genre and year
 - **Sorting:** Sort by title, year, rating, date added
 - **External Player:** Launch films in your preferred video player
-- **Manual Matching:** Fix incorrect matches or identify unrecognized films
+- **Manual Matching:** Fix incorrect matches by title, IMDb ID/URL, or TMDB ID/URL
+- **Color Schemes:** 11 built-in themes (Follow System, Midnight Dark, Clean Light, Cappuccino, Deep Forest, Tokyo Night, Nord, Gruvbox Dark, Dracula, Solarized Light, Latte Cream)
 - **Seamless Compatibility:** Uses the same `~/.config/reelvault/config.ini`, `~/.config/reelvault/library.db`, and `~/.cache/reelvault/posters` format as the original GTK3 version
+
+## Installation
+
+### Arch Linux (AUR)
+
+- Package: https://aur.archlinux.org/packages/reelvault-qt
+
+Using an AUR helper:
+```bash
+yay -S reelvault-qt
+```
+
+### Debian/Ubuntu (.deb)
+
+Download the `.deb` from GitHub Releases, then install it:
+```bash
+sudo apt install ./reelvault-qt_*.deb
+```
+
+### Fedora/RHEL (.rpm)
+
+Download the `.rpm` from GitHub Releases, then install it:
+```bash
+sudo dnf install ./reelvault-qt-*.rpm
+```
 
 ## Running
 
